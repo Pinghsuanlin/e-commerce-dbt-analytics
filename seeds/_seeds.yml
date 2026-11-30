@@ -1,0 +1,11 @@
+version: 2
+
+seeds:
+  - name: order_status_lookup
+    description: Static mapping from Olist order status to a reporting group. Edited by hand, versioned in git.
+    config:
+      column_types:
+        is_final: boolean
+    columns:
+      - name: order_status
+        data_tests: [unique, not_null]

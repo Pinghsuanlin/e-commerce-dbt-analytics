@@ -1,0 +1,9 @@
+order_status,status_group,is_final
+created,open,false
+approved,open,false
+invoiced,open,false
+processing,open,false
+shipped,in_transit,false
+delivered,completed,true
+canceled,lost,true
+unavailable,lost,true

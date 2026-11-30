@@ -114,6 +114,8 @@ def main() -> int:
             load_with_pandas(con, table, path)
             method = "pandas"
         clean_column_names(con, table)
+        # Audit column: when this row landed in the warehouse. Drives source freshness.
+        con.execute(f"alter table raw.{table} add column _loaded_at timestamp default current_timestamp")
         (n_rows,) = con.execute(f"select count(*) from raw.{table}").fetchone()
         print(f"raw.{table:<36} {n_rows:>10,} rows  ({method})")
 

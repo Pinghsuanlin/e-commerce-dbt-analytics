@@ -1,3 +1,4 @@
+{{ config(materialized="ephemeral") }}
 -- Grain: one row per order_id that has at least one review.
 -- When an order has several reviews we keep the latest answered one, so every
 -- downstream model uses the same single score per order.

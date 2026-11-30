@@ -44,6 +44,10 @@ vars:
   repeat_min_gap_days: 1
   retention_windows_days: [30, 90, 180]
 
+seeds:
+  olist_dbt_analytics:
+    +schema: seeds
+    
 models:
   olist_dbt_analytics:
     staging:
