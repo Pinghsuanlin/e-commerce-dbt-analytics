@@ -29,22 +29,18 @@ jobs:
       - name: Configure dbt profile
         run: cp profiles.yml.example profiles.yml
 
-      # CI never touches the real Olist data: it builds against a few hundred
-      # rows of clearly labelled synthetic data generated on the fly.
+      # CI with Makefile
       - name: Generate synthetic sample
-        run: python scripts/make_sample_data.py --out data/sample_synthetic
+        run: make sample BIN= #(set to nothing) tells make to use CI's own Python instead of .venv/bin/. CI has no .venv.
 
       - name: Load sample into DuckDB
-        run: python scripts/load_raw.py --data-dir data/sample_synthetic --db data/ci.duckdb
-
-      - name: dbt deps
-        run: dbt deps
-
-      - name: dbt build (models + tests)
-        run: dbt build
+        run: make load-sample BIN= DB=data/ci.
+        
+      - name: dbt deps + build (models + tests)
+        run: make build BIN= DB=data/ci.duckdb
 
       - name: dbt docs generate
-        run: dbt docs generate
+        run: make docs BIN= DB=data/ci.duckdb
 
       # Lint is advisory: style findings are reported but do not fail the build.
       - name: sqlfluff lint
