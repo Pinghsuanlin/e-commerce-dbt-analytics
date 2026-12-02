@@ -12,3 +12,6 @@ plotly>=5.20
 # SQL lint (dbt templater renders refs and macros before linting)
 sqlfluff>=3.0,<4.0
 sqlfluff-templater-dbt>=3.0,<4.0
+
+# semantic layer (MetricFlow CLI: mf)
+dbt-metricflow[dbt-duckdb]==0.8.2

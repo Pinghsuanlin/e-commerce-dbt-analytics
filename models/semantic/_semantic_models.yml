@@ -1,0 +1,145 @@
+version: 2
+
+# The semantic layer: business metrics defined ONCE, on top of the marts.
+# Any tool (dashboard, notebook, AI agent) asks for "revenue by month" and gets
+# the same SQL, instead of each analyst re-writing their own version.
+
+models:
+  - name: metricflow_time_spine
+    description: One row per calendar day, 2016 to 2018. Lets metrics be grouped by day, week, month or year.
+    time_spine:
+      standard_granularity_column: date_day
+    columns:
+      - name: date_day
+        granularity: day
+        data_tests: [unique, not_null]
+
+
+semantic_models:
+  - name: orders
+    description: One row per order (all statuses), from fct_orders.
+    model: ref('fct_orders')
+    defaults:
+      agg_time_dimension: purchased_at
+    entities:
+      - name: order
+        type: primary
+        expr: order_id
+      - name: customer
+        type: foreign
+        expr: customer_unique_id
+    dimensions:
+      - name: purchased_at
+        type: time
+        type_params:
+          time_granularity: day
+      - name: order_status
+        type: categorical
+      - name: is_valid_order
+        type: categorical
+      - name: customer_state
+        type: categorical
+    measures:
+      - name: gross_order_value
+        description: Item prices plus freight, BRL. Taken from the item lines, not payments.
+        agg: sum
+      - name: order_count
+        description: Number of distinct orders.
+        agg: count_distinct
+        expr: order_id
+
+  - name: customers
+    description: One row per person (customer_unique_id), from dim_customers.
+    model: ref('dim_customers')
+    defaults:
+      agg_time_dimension: first_order_date
+    entities:
+      - name: customer
+        type: primary
+        expr: customer_unique_id
+    dimensions:
+      - name: first_order_date
+        type: time
+        type_params:
+          time_granularity: day
+      - name: customer_state
+        type: categorical
+    measures:
+      - name: customers_with_valid_order
+        description: People with at least one valid order.
+        agg: sum
+        expr: case when n_valid_orders > 0 then 1 else 0 end
+      - name: repeat_customers
+        description: People whose second valid order came at least repeat_min_gap_days after the first.
+        agg: sum
+        expr: case when has_repeat_purchase then 1 else 0 end
+
+metrics:
+  - name: revenue
+    label: Revenue (BRL)
+    description: >
+      Gross order value (item prices + freight) of valid orders. Excludes canceled and
+      unavailable orders. Payments are NOT used: vouchers and instalment interest make them noisy.
+    type: simple
+    type_params:
+      measure: gross_order_value
+    filter: "{{ Dimension('order__is_valid_order') }} = true"
+    config:
+      meta:
+        owner: analytics engineering
+
+  - name: orders
+    label: Orders
+    description: Count of valid orders (excludes canceled and unavailable).
+    type: simple
+    type_params:
+      measure: order_count
+    filter: "{{ Dimension('order__is_valid_order') }} = true"
+    config:
+      meta:
+        owner: analytics engineering
+
+  - name: average_order_value
+    label: Average order value (BRL)
+    description: Revenue divided by orders, both over valid orders only. Built from the two metrics above, so it can never disagree with them.
+    type: ratio
+    type_params:
+      numerator: revenue
+      denominator: orders
+    config:
+      meta:
+        owner: analytics engineering
+
+  - name: customers
+    label: Customers
+    description: People (customer_unique_id, not Olist's per-order customer_id) with at least one valid order, by first order date.
+    type: simple
+    type_params:
+      measure: customers_with_valid_order
+    config:
+      meta:
+        owner: analytics engineering
+
+  - name: repeat_customers
+    label: Repeat customers
+    description: People with a second valid order. Building block for repeat_rate.
+    type: simple
+    type_params:
+      measure: repeat_customers
+    config:
+      meta:
+        owner: analytics engineering
+
+  - name: repeat_rate
+    label: Repeat purchase rate
+    description: >
+      Share of customers (people, customer_unique_id) with a second valid order. Grouped by
+      first_order_date, so it reads as "of the people who first bought in month X, how many came back".
+      Recent cohorts look low because they have had less time to return.
+    type: ratio
+    type_params:
+      numerator: repeat_customers
+      denominator: customers
+    config:
+      meta:
+        owner: analytics engineering
