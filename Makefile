@@ -10,7 +10,7 @@ SAMPLE_DIR ?= data/sample_synthetic
 export DBT_PROFILES_DIR := .
 export OLIST_DUCKDB_PATH := $(DB)
 
-.PHONY: help setup profile sample load load-sample deps build test docs docs-serve dashboard lint ci clean
+.PHONY: help setup profile sample extract load load-sample deps build test docs docs-serve dashboard lint ci clean
 
 help:
 	@echo "setup        create .venv, install requirements, copy profile, install dbt packages"
@@ -36,6 +36,9 @@ profile:
 sample:
 	$(BIN)python scripts/make_sample_data.py --out $(SAMPLE_DIR)
 
+extract:
+	bash scripts/extract_kaggle.sh $(RAW_DIR)
+	
 load:
 	$(BIN)python scripts/load_raw.py --data-dir $(RAW_DIR) --db $(DB)
 
