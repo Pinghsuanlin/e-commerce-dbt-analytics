@@ -12,8 +12,8 @@ renamed as (
 
     select
         lpad({{ clean_text('geolocation_zip_code_prefix') }}, 5, '0') as zip_code_prefix,
-        cast({{ clean_text('geolocation_lat') }} as double) as latitude,
-        cast({{ clean_text('geolocation_lng') }} as double) as longitude,
+        cast({{ clean_text('geolocation_lat') }} as {{ dbt.type_float() }}) as latitude,
+        cast({{ clean_text('geolocation_lng') }} as {{ dbt.type_float() }}) as longitude,
         lower({{ clean_text('geolocation_city') }}) as city,
         upper({{ clean_text('geolocation_state') }}) as state
     from source
@@ -24,10 +24,10 @@ collapsed as (
 
     select
         zip_code_prefix,
-        median(latitude) as latitude,
-        median(longitude) as longitude,
-        mode(city) as city,
-        mode(state) as state,
+        {{ median('latitude') }} as latitude,
+        {{ median('longitude') }} as longitude,
+        {{ most_common('city') }} as city,
+        {{ most_common('state') }} as state,
         count(*) as n_source_rows
     from renamed
     where zip_code_prefix is not null

@@ -32,6 +32,7 @@ latest_address as (
     from orders
     inner join customers
         on orders.customer_id = customers.customer_id
+    where true
     qualify row_number() over (
         partition by orders.customer_unique_id
         order by orders.purchased_at desc, orders.order_id desc
@@ -44,11 +45,11 @@ order_summary as (
     select
         customer_unique_id,
         count(*) as n_orders_all_statuses,
-        count(*) filter (where is_valid_order) as n_valid_orders,
-        min(purchase_date) filter (where is_valid_order) as first_order_date,
-        max(purchase_date) filter (where is_valid_order) as last_order_date,
-        sum(gross_order_value) filter (where is_valid_order) as lifetime_gross_order_value,
-        avg(review_score) filter (where is_valid_order) as avg_review_score
+        count(case when is_valid_order then 1 end) as n_valid_orders,
+        min(case when is_valid_order then purchase_date end) as first_order_date,
+        max(case when is_valid_order then purchase_date end) as last_order_date,
+        sum(case when is_valid_order then gross_order_value end) as lifetime_gross_order_value,
+        avg(case when is_valid_order then review_score end) as avg_review_score
     from orders
     group by customer_unique_id
 
@@ -63,7 +64,7 @@ second_orders as (
     inner join orders
         on summary.customer_unique_id = orders.customer_unique_id
     where orders.is_valid_order
-        and date_diff('day', summary.first_order_date, orders.purchase_date) >= {{ var('repeat_min_gap_days') }}
+        and {{ dbt.datediff('summary.first_order_date', 'orders.purchase_date', 'day') }} >= {{ var('repeat_min_gap_days') }}
     group by summary.customer_unique_id
 
 )
@@ -79,10 +80,9 @@ select
     summary.n_valid_orders,
     summary.first_order_date,
     summary.last_order_date,
-    cast(date_trunc('month', summary.first_order_date) as date) as cohort_month,
+    cast({{ dbt.date_trunc('month', 'summary.first_order_date') }} as date) as cohort_month,
     second_orders.second_order_date,
-    date_diff('day', summary.first_order_date, second_orders.second_order_date) as days_to_repeat_purchase,
-    second_orders.second_order_date is not null as has_repeat_purchase,
+    {{ dbt.datediff('summary.first_order_date', 'second_orders.second_order_date', 'day') }} as days_to_repeat_purchase,    second_orders.second_order_date is not null as has_repeat_purchase,
     coalesce(summary.lifetime_gross_order_value, 0) as lifetime_gross_order_value,
     summary.avg_review_score
 from order_summary as summary

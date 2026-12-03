@@ -11,3 +11,14 @@ olist_dbt_analytics:
       type: duckdb
       path: "{{ env_var('OLIST_DUCKDB_PATH', 'data/olist.duckdb') }}"
       threads: 4
+
+    bq:
+      type: bigquery
+      method: service-account
+      project: "{{ env_var('GCP_PROJECT') }}"
+      keyfile: "{{ env_var('GCP_KEYFILE') }}"
+      dataset: olist
+      location: EU
+      threads: 4
+      job_execution_timeout_seconds: 300
+      maximum_bytes_billed: 1000000000

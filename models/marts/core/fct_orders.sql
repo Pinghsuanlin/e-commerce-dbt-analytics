@@ -38,7 +38,7 @@ payments as (
         count(*) as n_payment_records,
         count(distinct payment_type) as n_payment_types,
         max(payment_installments) as max_installments,
-        arg_max(payment_type, payment_value) as primary_payment_type
+        {{ arg_max('payment_type', 'payment_value') }} as primary_payment_type
     from {{ ref('stg_olist__order_payments') }}
     group by order_id
 
@@ -62,12 +62,12 @@ joined as (
         orders.purchased_at,
         cast(orders.purchased_at as date) as purchase_date,
         {{ week_start('orders.purchased_at') }} as purchase_week_start,
-        cast(date_trunc('month', orders.purchased_at) as date) as purchase_month,
+        cast({{ dbt.date_trunc('month', 'orders.purchased_at') }} as date) as purchase_month,
         orders.approved_at,
         orders.delivered_to_carrier_at,
         orders.delivered_to_customer_at,
         orders.estimated_delivery_at,
-        date_diff('day', orders.purchased_at, orders.delivered_to_customer_at) as days_to_deliver,
+        {{ dbt.datediff('orders.purchased_at', 'orders.delivered_to_customer_at', 'day') }} as days_to_deliver,
         case
             when orders.delivered_to_customer_at is null or orders.estimated_delivery_at is null then null
             else cast(orders.delivered_to_customer_at as date) > cast(orders.estimated_delivery_at as date)
