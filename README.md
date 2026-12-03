@@ -1,12 +1,16 @@
 # Olist dbt analytics
 
 A tested, documented metrics layer for a Brazilian e-commerce marketplace, built with
-dbt and DuckDB so the whole thing runs on a laptop with no warehouse. It turns about
+dbt on DuckDB, so the whole thing runs on a laptop with no account, and ports to
+BigQuery with one switch (`--target bq`). Airflow orchestrates the daily run, and the
+headline metrics are defined once in a MetricFlow semantic layer. It turns about
 100k raw Olist orders into weekly product-category performance (with seasonality
 adjustment and a flag for likely availability gaps), customer retention cohorts and a
 data quality summary, and serves them in a small Streamlit dashboard.
 
 Author: Sherie Lin ([github.com/Pinghsuanlin](https://github.com/Pinghsuanlin))
+
+**Docs (lineage, every model, column and test):** https://pinghsuanlin.github.io/e-commerce-dbt-analytics/
 
 ## Why this project
 
@@ -39,6 +43,22 @@ the code, not in someone's head.
 - **Data quality.** `dq_summary` sizes each known source quirk (orders without
   items, payment mismatches, duplicate reviews, missing translations, and so on)
   so it can be monitored rather than rediscovered.
+- **Orchestration.** An Airflow DAG (`dags/olist_elt.py`) runs extract → load →
+  source freshness → dbt → docs daily. Astronomer Cosmos turns each dbt model and
+  its tests into their own Airflow tasks, so a failure is visible and retryable per
+  model instead of one red `dbt build`.
+- **Semantic layer.** Revenue, orders, average order value and repeat rate are
+  defined once in `models/semantic/_semantic_models.yml` (MetricFlow), with owner,
+  description and exclusions. Any consumer asks for a metric by name and gets the
+  same SQL: `mf query --metrics revenue --group-by metric_time__month`.
+- **Warehouse-agnostic SQL.** The same models run on DuckDB and BigQuery. Dialect
+  differences (median, mode, arg_max, ISO week start, FILTER, parameterised CAST)
+  sit behind `adapter.dispatch` macros in `macros/cross_db.sql`. The core slice
+  (`+dim_customers`) is verified on BigQuery: same tests, same 247 payment
+  mismatches as DuckDB.
+- **CD.** After CI passes on `main`, a second workflow rebuilds the project and
+  publishes the dbt docs site to GitHub Pages. `main` is protected: a pull request
+  can't merge unless the dbt build check is green.
 
 ## Lineage
 
@@ -83,8 +103,8 @@ total, which DuckDB handles in seconds on a laptop. Anyone can clone the repo an
 run it with no account, no credentials and no cost, and CI runs the real dbt build
 rather than a mock. The trade-off: DuckDB SQL is close to, but not identical to,
 BigQuery or Snowflake SQL (`qualify`, `generate_series`, `arg_max`, `filter`
-clauses). Moving to a warehouse means a new profile and a handful of syntax edits,
-mostly isolated in the macros.
+clauses). Those differences now sit behind dispatched macros, so the BigQuery port is
+a second profile (`--target bq`) rather than a second copy of the SQL.
 
 **Loading with a Python script, not dbt seeds or external sources.** Seeds are
 meant for small lookup tables and would load 1M geolocation rows slowly. dbt-duckdb
@@ -164,20 +184,22 @@ collapses.
 
 ## Tools
 
-dbt Core with the dbt-duckdb adapter, DuckDB, dbt_utils, Python (pandas, numpy),
-Streamlit and Plotly for the dashboard, SQLFluff for SQL lint, GitHub Actions for CI,
-Make for the task runner.
+dbt Core (dbt-duckdb, dbt-bigquery adapters), DuckDB, BigQuery, dbt_utils, MetricFlow,
+Apache Airflow with Astronomer Cosmos, Python (pandas, numpy), Streamlit and Plotly for
+the dashboard, SQLFluff for SQL lint, GitHub Actions for CI and CD, Make for the task
+runner, GitHub Codespaces as the dev environment.
 
 ## How to run
 
 Requires Python 3.10+ and `make`.
 
 ```bash
-git clone https://github.com/Pinghsuanlin/olist-dbt-analytics.git
-cd olist-dbt-analytics
+git clone https://github.com/Pinghsuanlin/e-commerce-dbt-analytics.git
+cd e-commerce-dbt-analytics
 make setup            # .venv, requirements, profiles.yml, dbt deps
 
 # Option A: real data (download first, see data/README.md)
+make extract          # download the Kaggle CSVs (needs KAGGLE_USERNAME / KAGGLE_KEY env vars)
 make load             # CSVs in data/raw -> data/olist.duckdb
 make build            # dbt build: all models and tests
 make docs-serve       # browse model docs and lineage at http://localhost:8080
@@ -194,6 +216,36 @@ Business rules (excluded statuses, analysis window, tolerances, gap thresholds,
 retention windows) are vars in `dbt_project.yml`. Override one for a run with, for
 example, `dbt build --vars '{gap_probability_threshold: 0.01}'`.
 
+### Semantic layer
+```bash
+make ci                                   # builds data/ci.duckdb, including the time spine
+mf validate-configs
+mf query --metrics revenue,orders,average_order_value --group-by metric_time__month
+mf query --metrics revenue --group-by metric_time__month --explain   # shows the generated SQL
+```
+
+### Airflow (local)
+Airflow lives in its own virtualenv because its pinned dependencies clash with dbt's:
+```bash
+uv venv --python 3.12 .venv-airflow
+uv pip install --python .venv-airflow/bin/python "apache-airflow==3.4.0" astronomer-cosmos \
+  --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.4.0/constraints-3.12.txt
+export AIRFLOW_HOME=$PWD/.airflow AIRFLOW__CORE__DAGS_FOLDER=$PWD/dags \
+       AIRFLOW__CORE__LOAD_EXAMPLES=False DBT_PROFILES_DIR=$PWD \
+       OLIST_DUCKDB_PATH=$PWD/data/airflow.duckdb PATH=$PWD/.venv-airflow/bin:$PATH
+airflow dags test olist_elt               # one full run in the terminal
+airflow standalone                        # UI on http://localhost:8080
+```
+
+### BigQuery
+Add a `bq` output to `profiles.yml` (see `profiles.yml.example`), with a service
+account that has BigQuery Data Editor + Job User, then:
+```bash
+python scripts/load_raw_bigquery.py --data-dir data/raw --project $GCP_PROJECT
+dbt build --target bq -s +dim_customers --indirect-selection cautious
+```
+Runs in the free BigQuery sandbox (no billing account).
+
 ## Tests and CI
 
 | Layer | What is tested |
@@ -203,11 +255,14 @@ example, `dbt build --vars '{gap_probability_threshold: 0.01}'`.
 | Marts | Keys unique; `fct_orders` customers resolve to `dim_customers`; review scores 1 to 5; rates within 0 to 1; gap rows meet the minimum run length |
 | Singular | Order value equals item lines (tolerance 0.01 BRL); no negative prices; payments reconcile to order value (**warning**, sized in `dq_summary`); unit totals match across items, product-weeks and category-weeks; 30-day repeaters at most 90-day at most 180-day; seasonality index averages 1.0 and is positive |
 
-CI (`.github/workflows/ci.yml`) on every push and pull request: install, compile the
-Python, generate the synthetic sample, load it into DuckDB, `dbt deps`,
-`dbt build`, `dbt docs generate`, then SQLFluff lint (advisory, does not fail the
-build). The synthetic sample deliberately includes two payment mismatches, so the
-payments warning fires in CI by design.
+CI (`.github/workflows/ci.yml`) on every push to main and every pull request: install,
+compile the Python, then the same Makefile targets you run locally (`make sample`,
+`make load-sample`, `make build`, `make docs`), then SQLFluff lint (advisory). One
+recipe for laptop and CI, so "works locally" means "works in CI".
+
+CD (`.github/workflows/docs.yml`): when CI succeeds on `main`, rebuild on the sample and
+publish the dbt docs site to GitHub Pages. A ruleset on `main` requires the
+"dbt build on synthetic sample" check, so a red build can't be merged or published.
 
 ## Results
 
@@ -277,5 +332,12 @@ rates in the heatmap; the pooled and median figures above are the ones to quote.
   category confound a naive one. A product-level price index would be the next model.
 - **Incremental models.** Not needed for a static dataset; a live feed would make
   the weekly and order models incremental.
-- **Warehouse port.** A BigQuery or Snowflake profile, with the DuckDB-specific
-  syntax moved behind cross-database macros.
+- **Partial BigQuery port.** The core slice (`+dim_customers`) runs on BigQuery; the
+  weekly product marts still use DuckDB-only functions (`weekofyear`, `generate_series`)
+  and are next to port. On BigQuery they would be partitioned by week and clustered by
+  category.
+- **Airflow runs locally.** In production it would run on a managed service (Cloud
+  Composer), authenticate with Workload Identity instead of a key file, and alert on
+  failure.
+- **Semantic layer is local.** Metrics are queried with the MetricFlow CLI; serving them
+  to BI tools or AI agents would use dbt Cloud's Semantic Layer API.
