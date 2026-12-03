@@ -1,0 +1,70 @@
+name: publish-docs
+
+# CD for this project: once CI has passed on main, rebuild the dbt docs
+# (lineage graph, every model, column and test) and publish them to GitHub Pages.
+# Nothing is published from a branch or from a red build.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:   # manual re-publish from the Actions tab
+
+permissions:
+  contents: read
+  pages: write       # upload to GitHub Pages
+  id-token: write    # short-lived token proves this run to Pages; no stored secret
+
+concurrency:
+  group: pages
+  cancel-in-progress: false   # never cut a deploy off halfway
+
+jobs:
+  publish:
+    # workflow_run fires on red builds too, so gate on the CI result.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      DBT_PROFILES_DIR: .
+      OLIST_DUCKDB_PATH: data/ci.duckdb
+    steps:
+      # Deploy exactly the commit CI tested, not whatever main is now.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Configure dbt profile
+        run: cp profiles.yml.example profiles.yml
+
+      # Same synthetic sample as CI: the public site never contains real Olist rows.
+      - name: Build on synthetic sample
+        run: |
+          python scripts/make_sample_data.py --out data/sample_synthetic
+          python scripts/load_raw.py --data-dir data/sample_synthetic --db data/ci.duckdb
+          dbt deps
+          dbt build
+
+      # --static writes one self-contained HTML file (manifest + catalog inlined).
+      - name: Generate docs site
+        run: |
+          dbt docs generate --static
+          mkdir -p site
+          cp target/static_index.html site/index.html
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
