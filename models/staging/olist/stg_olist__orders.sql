@@ -24,6 +24,7 @@ deduplicated as (
 
     select *
     from renamed
+    where true
     qualify row_number() over (
         partition by order_id
         order by approved_at desc nulls last, purchased_at desc

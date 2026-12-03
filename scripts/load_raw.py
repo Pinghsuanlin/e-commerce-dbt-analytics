@@ -18,7 +18,7 @@ from pathlib import Path
 
 import duckdb
 
-# raw table name -> Olist file name
+# raw table name -> Olist file name (tables to create and where each comes from)
 TABLES: dict[str, str] = {
     "orders": "olist_orders_dataset.csv",
     "order_items": "olist_order_items_dataset.csv",
@@ -36,7 +36,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data-dir", default="data/raw", help="Folder containing the Olist CSV files.")
     parser.add_argument(
-        "--db",
+        "--db", # which DuckDB file to write
         default=os.environ.get("OLIST_DUCKDB_PATH", "data/olist.duckdb"),
         help="DuckDB file to write (default: $OLIST_DUCKDB_PATH or data/olist.duckdb).",
     )
@@ -114,6 +114,8 @@ def main() -> int:
             load_with_pandas(con, table, path)
             method = "pandas"
         clean_column_names(con, table)
+        # Audit column: when this row landed in the warehouse. Drives source freshness.
+        con.execute(f"alter table raw.{table} add column _loaded_at timestamp default current_timestamp")
         (n_rows,) = con.execute(f"select count(*) from raw.{table}").fetchone()
         print(f"raw.{table:<36} {n_rows:>10,} rows  ({method})")
 

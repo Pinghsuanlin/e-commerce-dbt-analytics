@@ -17,6 +17,8 @@ profiles.yml
 __pycache__/
 *.pyc
 .pytest_cache/
+.venv-airflow/ 
+.airflow/
 
 # Editors / OS
 .DS_Store

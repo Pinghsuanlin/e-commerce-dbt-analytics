@@ -25,6 +25,7 @@ deduplicated as (
 
     select *
     from renamed
+    where true
     qualify row_number() over (
         partition by review_id, order_id
         order by review_answered_at desc nulls last, review_created_at desc nulls last

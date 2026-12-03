@@ -23,6 +23,7 @@ deduplicated as (
 
     select *
     from renamed
+    where true
     qualify row_number() over (partition by customer_id order by customer_unique_id) = 1
 
 )
