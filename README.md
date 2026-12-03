@@ -279,7 +279,7 @@ Amounts are in Brazilian reais (BRL).
 | Categories with the most flagged gap weeks | bed_bath_table 973 gap weeks (110 gaps), sports_leisure 777 (78), computers_accessories 756 (76), watches_gifts 749 (76), health_beauty 600 (82). This largely tracks category size |
 | Repeat purchase rate at 30 / 90 / 180 days, typical cohort | 0.67% at 30 days, 1.30% at 90 and 1.99% at 180 (complete cohorts, pooled); the median cohort of 100+ customers repeats at 1.32% within 90 days. Olist buyers are almost all one-off |
 | Largest data quality issues (`dq_summary`) | Orders without items 775 (0.78%, mostly canceled or unavailable), orders without a review 768 (0.77%), products missing a category 610 (1.85%), orders with several reviews 547 (0.55%), valid orders whose payments do not reconcile 247 (0.25%, warning). No orders delivered before purchase (the one error-level check) |
-| Tests passed / warned / failed | 163 nodes (24 models, 139 tests): 162 passed, 1 warning by design (payments reconcile, 247 orders), 0 failed |
+| Tests passed / warned / failed | <TOTAL> nodes (25 models, 143 tests, 1 seed): <PASS> passed, 1 warning by design (payments reconcile, 247 orders), 0 failed |
 
 Small early cohorts (for example December 2016, one customer) show extreme repeat
 rates in the heatmap; the pooled and median figures above are the ones to quote.
