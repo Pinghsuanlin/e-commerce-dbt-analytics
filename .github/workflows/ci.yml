@@ -31,10 +31,10 @@ jobs:
 
       # CI with Makefile
       - name: Generate synthetic sample
-        run: make sample BIN= #(set to nothing) tells make to use CI's own Python instead of .venv/bin/. CI has no .venv.
+        run: make load-sample BIN= DB=data/ci.duckdb #make sample BIN= #(set to nothing) tells make to use CI's own Python instead of .venv/bin/. CI has no .venv.
 
       - name: Load sample into DuckDB
-        run: make load-sample BIN= DB=data/ci.
+        run: make load-sample BIN= DB=data/ci.duckdb
         
       - name: dbt deps + build (models + tests)
         run: make build BIN= DB=data/ci.duckdb
